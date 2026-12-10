@@ -86,12 +86,14 @@ module b200_io (
       rx_stb <= 1'b0;
     end else begin
       if (mimo_sync) begin
+        // The AD9361 sends FE1 then FE2 in each frame. UHD maps channel 0 to FE2 on a B210
+        // (b200_impl.cpp, frontend mapping), so FE2 goes to channel 0, as in Ettus' b200_io.v.
         if (rx_frame_rising) begin
-          rx_i0 <= rx_i;
-          rx_q0 <= rx_q;
-        end else begin
           rx_i1 <= rx_i;
           rx_q1 <= rx_q;
+        end else begin
+          rx_i0 <= rx_i;
+          rx_q0 <= rx_q;
         end
         rx_stb  <= ~rx_frame_rising;
       end else begin
@@ -126,7 +128,7 @@ module b200_io (
     .C(rx_clk_bufr), .CE(1'b1), .R(1'b0), .S(1'b0),
     .D1(1'b1), .D2(1'b0), .Q(tx_clk));
 
-  reg [11:0] tx_i1_hold, tx_q1_hold;
+  reg [11:0] tx_i0_hold, tx_q0_hold;
   always @(posedge rx_clk_bufr or posedge radio_rst) begin
     if (radio_rst) begin
       tx_stb       <= 1'b0;
@@ -135,14 +137,15 @@ module b200_io (
       if (mimo_sync) begin
         tx_stb       <= ~tx_stb;
         tx_frame_int <= tx_stb;
+        // FE1 first, then FE2: channel 1 (FE1) in the first slot, channel 0 (FE2) in the second
         if (tx_stb) begin
-          tx_i       <= tx_i0;
-          tx_q       <= tx_q0;
-          tx_i1_hold <= tx_i1;
-          tx_q1_hold <= tx_q1;
+          tx_i       <= tx_i1;
+          tx_q       <= tx_q1;
+          tx_i0_hold <= tx_i0;
+          tx_q0_hold <= tx_q0;
         end else begin
-          tx_i       <= tx_i1_hold;
-          tx_q       <= tx_q1_hold;
+          tx_i       <= tx_i0_hold;
+          tx_q       <= tx_q0_hold;
         end
       end else begin
         tx_stb       <= 1'b1;
