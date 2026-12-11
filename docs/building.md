@@ -3,7 +3,7 @@
 ## Licence requirement
 
 The XC7K325T is **not** supported by the free Vivado edition (ML Standard).
-Building needs **Vivado 2024.1 ML Enterprise** or another licence that covers
+Building needs **Vivado ML Enterprise** (2024.1 and 2025.2 tested) or another licence that covers
 this device (AMD offers a time-limited evaluation licence).
 
 ## FPGA image

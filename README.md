@@ -35,6 +35,8 @@ cannot brick a board; unplugging it or loading another image undoes it.
 | Wideband band edges (decimation 1, 56–61.44 MS/s) | Unfiltered: the AD9361 leaves the outer ~15% of the band open to whatever folds in from beyond Nyquist | Optional 33-tap filter profiles, 45–61 dB stop band (off by default) |
 | TX frequency shifter (CORDIC) at full scale | **Wraps around** when I and Q are both near full scale (e.g. full-scale QPSK): carrier collapses, products up to +16 dBc | Saturates: carrier holds, products ≤ −19 dBc even when driven past full scale |
 | USB interface (FX3 ↔ FPGA) timing | **Not constrained**: each build works or fails at random depending on placement; data sampled mid-transition | Registers in the I/O cells, clock phase centred, constrained to the FX3 datasheet: every build meets worst case or the build stops |
+| 2-channel (MIMO) channel order | **Swapped**: with two RX or two TX channels, each channel's settings act on the other channel's samples, and TX channel 0 comes out of channel 1's port | Fixed: channel 0 is channel 0 (the order UHD and the Ettus design use) |
+| AD9361 data port (ADC/DAC samples) timing | **Not constrained**: RX data was sampled 5.3 ns after the clock edge, inside the AD9361's 4.5–5.7 ns output transition | Constrained (input/output delays, jitter): RX sampled 2.1 ns after the edge, ≥ 1.96 ns hold and 2.0 ns setup margin |
 
 Everything works with stock UHD (no UHD fork, no patched drivers) and stock
 applications such as SDR++ and GNU Radio. The added monitoring is read through
@@ -77,6 +79,15 @@ Linux (UHD 4.9), one board, with the on-board GPS antenna connected:
   `clock_source=external`, the error is −0.001 ppm.
 - **ADC monitor**: peak tracks RX gain as expected; clipping is counted and
   flagged when the ADC is driven into full scale.
+- **2-channel order** (UHD 4.8, one 2-channel streamer, 7.68 MS/s): raising
+  channel 0's RX gain 10 → 40 moves stream 0 (−39.4 → −7.8 dBFS) and leaves
+  stream 1; channel 1's gain moves stream 1. With two TX channels each tone
+  comes out of its own channel's port (72.4 dB above the floor on the cabled
+  port, as with channel 0 alone). The previous image crossed both.
+- **RX capture**: same samples and latency as the previous image in a
+  simulation of the data port (0 mismatches over 2000 SISO and 2000 MIMO
+  samples, 12000 TX pin checks); on air the same stations at the same signed
+  offsets (no I/Q swap); 20 s at 7.68 MS/s with 0 overflows.
 
 Details: `docs/technical-notes.md`.
 
@@ -114,7 +125,12 @@ Details: `docs/technical-notes.md`.
   vendor image; this image's GPS features on macOS and anything on Windows
   are not yet tested.
 - **Building it yourself** needs a Vivado licence that covers the XC7K325T
-  (the free Vivado edition does not). See `docs/building.md`.
+  (the free Vivado edition does not). Built with Vivado 2024.1 and 2025.2.
+  See `docs/building.md`.
+- **This release's data-port and channel-order change** is tested with
+  2 channels at 7.68 MS/s and 1 channel at 7.68 MS/s for 20 s. The streaming
+  figures above (up to 2 × 30.72 MS/s, full duplex) were measured with the
+  previous image and are not yet repeated with this one.
 - Receive DSP: the droop compensator adds a fixed delay of 6 output samples
   (also when it is turned off, so timing doesn't change when you toggle it).
   Between 0.4 and 0.5 × the sample rate, outside the flat passband, its gain
