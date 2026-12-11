@@ -36,12 +36,24 @@ new, the AD9361 data port. Verify the download against `SHA256SUMS`
   converged).
 - PPS synchronizer flip-flops marked `ASYNC_REG`; the build script runs with
   Vivado 2025.2.
+- `tools/adc_status`: with two channels the columns follow the corrected
+  channel order (with this image the old mapping showed each channel's ADC
+  level under the other channel).
 
 Tested on hardware (one board, Linux, UHD 4.8): image loads, register
-self-tests, 1-channel RX 20 s at 7.68 MS/s with 0 overflows and the same
-stations at the same offsets as the previous image, 2-channel RX and TX
-channel order as above. Not yet repeated with this image: the high-rate and
-full-duplex streaming runs of the previous release.
+self-tests, 20/20 UHD opens, GPS detected by UHD; 1-channel RX 20 s at
+7.68 MS/s with 0 overflows and the same stations at the same offsets as the
+previous image; 2-channel RX and TX channel order as above. Streaming, 10 s
+each, 0 drops, overruns, sequence errors or underflows: RX at 30.72, 40, 56
+and 61.44 MS/s and 2 × 15.36 / 2 × 30.72 MS/s; TX and full duplex at 15.36,
+30.72 and 61.44 MS/s and 2 × 15.36 / 2 × 30.72 MS/s (full duplex up to
+30.72 MS/s, 2 × 15.36 MS/s). Transmit tests (`tools/tx_test.py`, cabled
+loopback at 433.92 MHz) the same as the previous image within 0.9 dB,
+CORDIC saturation included. Wideband profiles 43–53 dB stop band, passband
+within 0.11 dB of the design; droop compensation within 0.23 dB of its
+design; ADC monitor peak and clipping as expected. The GPS/PPS logic is
+unchanged (`ASYNC_REG` only); the real-sky GPS timing figures in the
+top-level `README.md` are from the previous release.
 
 ## Changes in the previous release
 

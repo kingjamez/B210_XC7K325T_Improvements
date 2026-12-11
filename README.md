@@ -45,7 +45,12 @@ command-line tools in `tools/`.
 
 ## Measured on hardware
 
-Linux (UHD 4.9), one board, with the on-board GPS antenna connected:
+This release was measured again on one board (Linux, UHD 4.8) with the
+repository's tools: everything below except the GPS timing, PPS and oscillator
+items. Those come from the previous release (Linux, UHD 4.9, real-sky GPS
+antenna): the GPS/PPS logic is unchanged in this release (only an `ASYNC_REG`
+attribute on the PPS synchronizer), and stock UHD detects the GPS with this
+image.
 
 - **RX streaming**: 0 dropped samples, overruns or sequence errors in 10 s
   runs at 30.72, 40, 56 and 61.44 MS/s (1 channel) and 2 × 15.36 / 2 × 30.72
@@ -54,18 +59,22 @@ Linux (UHD 4.9), one board, with the on-board GPS antenna connected:
 - **TX streaming**: 0 sequence errors, underflows or overflows in 10 s TX and
   full-duplex runs at 15.36, 30.72 and 61.44 MS/s (1 channel) and 2 × 15.36 /
   2 × 30.72 MS/s (`tools/gpif_stress.py`, zero-valued samples at minimum gain).
-- **Transmit, over the air** (channel 0 TX to channel 1 RX, 915 MHz ISM band,
-  low power): LO leakage −37 dBc and image −47 dBc for a −6 dBFS tone,
-  third-order products below −49 dBc, TX gain steps exactly 10 dB per 10 dB.
+- **Transmit** (`tools/tx_test.py`, −6 dBFS tone, TX gain 50 dB, gain steps
+  exactly 10 dB per 10 dB). This release, channel 0 TX/RX cabled to channel 0
+  RX2, tone at 433.92 MHz: LO leakage −44 dBc, image −57 dBc, third-order
+  products −68 dBc or lower; the previous image on the same setup gave the
+  same figures within 0.9 dB. Previous release over the air (channel 0 TX to
+  channel 1 RX, 915 MHz ISM band, low power): LO leakage −37 dBc, image
+  −47 dBc, third-order products below −49 dBc (the measurement floor).
   Full-scale I = Q through the CORDIC: carrier holds (it collapsed by 17 dB
   with the stock design), products −19 to −22 dBc instead of +6 to +16 dBc.
 - **Wideband profiles** (decimation 1): 43–53 dB measured stop band (limited by
-  the measurement), passband within 0.1–0.2 dB of the design.
+  the measurement), passband within 0.07–0.11 dB of the design.
 - **USB reliability**: 20 of 20 UHD opens in a row, each running UHD's full
   initialization (USB interface and codec reset, register self-tests).
 - **Passband**: at decimation 15 the passband ripple drops from 9.7 dB to
   0.9 dB (the rest is the analog front end); the compensator's measured
-  effect matches its design model within 0.1–0.2 dB at every decimation
+  effect matches its design model within 0.07–0.23 dB at every decimation
   tested (`tools/droop_test.py`).
 - **GPS**: detected by stock UHD on every open after the first one following a
   power-up; `gps_time` matches the host clock to the second; after
@@ -77,8 +86,9 @@ Linux (UHD 4.9), one board, with the on-board GPS antenna connected:
 - **Oscillator**: free-running error −0.66 ppm on the test board, measured in
   the FPGA against GPS. With an external GPSDO's 10 MHz on 10M IN and
   `clock_source=external`, the error is −0.001 ppm.
-- **ADC monitor**: peak tracks RX gain as expected; clipping is counted and
-  flagged when the ADC is driven into full scale.
+- **ADC monitor**: peak tracks RX gain as expected (−20.9 dBFS at 20 dB on
+  the antenna channel, the channel without antenna at its noise floor);
+  clipping is counted and flagged from 40 dB.
 - **2-channel order** (UHD 4.8, one 2-channel streamer, 7.68 MS/s): raising
   channel 0's RX gain 10 → 40 moves stream 0 (−39.4 → −7.8 dBFS) and leaves
   stream 1; channel 1's gain moves stream 1. With two TX channels each tone
@@ -127,10 +137,10 @@ Details: `docs/technical-notes.md`.
 - **Building it yourself** needs a Vivado licence that covers the XC7K325T
   (the free Vivado edition does not). Built with Vivado 2024.1 and 2025.2.
   See `docs/building.md`.
-- **This release's data-port and channel-order change** is tested with
-  2 channels at 7.68 MS/s and 1 channel at 7.68 MS/s for 20 s. The streaming
-  figures above (up to 2 × 30.72 MS/s, full duplex) were measured with the
-  previous image and are not yet repeated with this one.
+- **GPS timing not re-measured with this release.** The GPS timing, PPS and
+  oscillator figures above are from the previous release with a real-sky GPS
+  antenna; this release leaves that logic unchanged and was checked only for
+  GPS detection.
 - Receive DSP: the droop compensator adds a fixed delay of 6 output samples
   (also when it is turned off, so timing doesn't change when you toggle it).
   Between 0.4 and 0.5 × the sample rate, outside the flat passband, its gain

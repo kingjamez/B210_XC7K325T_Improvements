@@ -51,8 +51,9 @@ driving a pin the GPS module also drives is contention. `gnss_status
 ## ADC overload monitor, `fpga/top/b200/adc_monitor.v` (v1.0)
 
 Raw AD9361 samples (before DC/IQ correction), both data slots. With one
-channel streaming that channel is in slot 0; with two, UHD channel 0 is in slot
-1 and channel 1 in slot 0 (`tools/adc_status` handles this).
+channel streaming that channel is in slot 0; with two, UHD channel N is in slot
+N (`tools/adc_status` handles this; images before the 2-channel order fix had
+the two swapped).
 
 | N | Write | Readback |
 |---|---|---|
