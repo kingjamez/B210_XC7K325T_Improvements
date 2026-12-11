@@ -107,8 +107,9 @@ module b200_core
     pps_generator #(.CLK_FREQ(100000000), .PIPELINE("OUT")) pps_gen
     (.clk(bus_clk), .reset(1'b0), .pps(int_pps));
 
-    // Flop PPS signals into radio clock domain
-    reg [1:0] 	 gpsdo_pps_del, ext_pps_del, int_pps_del;
+    // Flop PPS signals into radio clock domain. ASYNC_REG: these are synchronizers for asynchronous
+    // inputs, so the two flops of each are placed together and treated as such by timing and synthesis.
+    (* ASYNC_REG = "TRUE" *) reg [1:0] gpsdo_pps_del, ext_pps_del, int_pps_del;
     always @(posedge radio_clk) ext_pps_del[1:0] <= {ext_pps_del[0], pps_ext};
     always @(posedge radio_clk) gpsdo_pps_del[1:0] <= {gpsdo_pps_del[0], pps_int};
     always @(posedge radio_clk) int_pps_del[1:0] <= {int_pps_del[0], int_pps};

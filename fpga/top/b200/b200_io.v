@@ -66,42 +66,88 @@ module b200_io (
     );
 
 
+  // The IDDRs are clocked by a regional I/O clock, as Ettus' B200 clocks them by BUFIO2. An IDDR samples on both
+  // edges, so only the clock's arrival time decides where it samples. Through the BUFG the clock reached the IDDRs
+  // 5.3 ns after the DATA_CLK pin edge (slow corner, timing report), inside the data transition that the AD9361
+  // makes 4.5..5.7 ns after the edge (UHD's 0xF data delay; b210.xdc, AD9361 data port); the BUFR of the same pin
+  // reaches them 2.1 ns after the edge, inside the valid window (setup and hold slack about 2 ns each).
+  wire rx_clk_io;
+  BUFR #(
+   .BUFR_DIVIDE("BYPASS"),
+   .SIM_DEVICE("7SERIES")
+  )
+  bufr_rx_io (
+    .O(rx_clk_io),
+    .CE(1'b1),
+    .CLR(1'b0),
+    .I(rx_clk)
+  );
+
   wire [11:0] rx_i, rx_q;
   genvar n;
   generate
     for (n = 0; n < 12; n = n + 1) begin
       IDDR #(.DDR_CLK_EDGE("SAME_EDGE")) iddr (
-        .C(rx_clk_bufr), .CE(1'b1), .R(1'b0), .S(1'b0),
+        .C(rx_clk_io), .CE(1'b1), .R(1'b0), .S(1'b0),
         .D(rx_data[n]), .Q1(rx_q[n]), .Q2(rx_i[n]));
     end
   endgenerate
 
   wire rx_frame_rising, rx_frame_falling;
   IDDR #(.DDR_CLK_EDGE("SAME_EDGE")) iddr_frame (
-    .C(rx_clk_bufr), .CE(1'b1), .R(1'b0), .S(1'b0),
+    .C(rx_clk_io), .CE(1'b1), .R(1'b0), .S(1'b0),
     .D(rx_frame), .Q1(rx_frame_rising), .Q2(rx_frame_falling));
 
+  // Into the BUFG clock on its falling edge, as Ettus' B200 takes the IDDR outputs on the negedge of siso_clk:
+  // the BUFG clock arrives about 3 ns after the BUFR clock, so its rising edge would sample the IDDR outputs
+  // just after they change, with little hold margin; the falling edge comes half a cycle later, leaving margin
+  // on both sides. The samples taken and the latency to radio_clk are the same as before.
+  reg [11:0] rx_i_g, rx_q_g;
+  reg rx_frame_rising_g;
+  always @(negedge rx_clk_bufr) begin
+    rx_i_g            <= rx_i;
+    rx_q_g            <= rx_q;
+    rx_frame_rising_g <= rx_frame_rising;
+  end
+
+  reg [11:0] rx_i0_p, rx_q0_p, rx_i1_p, rx_q1_p;
+  reg rx_stb_p;
   always @(posedge rx_clk_bufr or posedge radio_rst) begin
     if (radio_rst) begin
-      rx_stb <= 1'b0;
+      rx_stb_p <= 1'b0;
     end else begin
       if (mimo_sync) begin
-        if (rx_frame_rising) begin
-          rx_i0 <= rx_i;
-          rx_q0 <= rx_q;
+        // The AD9361 sends FE1 then FE2 in each frame. UHD maps channel 0 to FE2 on a B210
+        // (b200_impl.cpp, frontend mapping), so FE2 goes to channel 0, as in Ettus' b200_io.v.
+        if (rx_frame_rising_g) begin
+          rx_i1_p <= rx_i_g;
+          rx_q1_p <= rx_q_g;
         end else begin
-          rx_i1 <= rx_i;
-          rx_q1 <= rx_q;
+          rx_i0_p <= rx_i_g;
+          rx_q0_p <= rx_q_g;
         end
-        rx_stb  <= ~rx_frame_rising;
+        rx_stb_p  <= ~rx_frame_rising_g;
       end else begin
-        rx_i0   <= rx_i;
-        rx_q0   <= rx_q;
-        rx_i1   <= rx_i;
-        rx_q1   <= rx_q;
-        rx_stb  <= 1'b1;
+        rx_i0_p   <= rx_i_g;
+        rx_q0_p   <= rx_q_g;
+        rx_i1_p   <= rx_i_g;
+        rx_q1_p   <= rx_q_g;
+        rx_stb_p  <= 1'b1;
       end
     end
+  end
+
+  // Outputs change on the falling edge, half a cycle from every radio_clk rising edge: in MIMO, radio_clk
+  // (DATA_CLK / 2 through the BUFR and the BUFGMUX) rises together with this clock, plus the skew between the two
+  // paths, so data changing on the same edge had no hold margin. Ettus' B200 gives the radio its negedge copy in
+  // MIMO for the same reason. No reset here: rx_stb_p is reset, and a radio_clk reset into a falling-edge register
+  // would only halve its recovery time.
+  always @(negedge rx_clk_bufr) begin
+    rx_i0  <= rx_i0_p;
+    rx_q0  <= rx_q0_p;
+    rx_i1  <= rx_i1_p;
+    rx_q1  <= rx_q1_p;
+    rx_stb <= rx_stb_p;
   end
 
   /****************************************************************************
@@ -126,7 +172,7 @@ module b200_io (
     .C(rx_clk_bufr), .CE(1'b1), .R(1'b0), .S(1'b0),
     .D1(1'b1), .D2(1'b0), .Q(tx_clk));
 
-  reg [11:0] tx_i1_hold, tx_q1_hold;
+  reg [11:0] tx_i0_hold, tx_q0_hold;
   always @(posedge rx_clk_bufr or posedge radio_rst) begin
     if (radio_rst) begin
       tx_stb       <= 1'b0;
@@ -135,14 +181,15 @@ module b200_io (
       if (mimo_sync) begin
         tx_stb       <= ~tx_stb;
         tx_frame_int <= tx_stb;
+        // FE1 first, then FE2: channel 1 (FE1) in the first slot, channel 0 (FE2) in the second
         if (tx_stb) begin
-          tx_i       <= tx_i0;
-          tx_q       <= tx_q0;
-          tx_i1_hold <= tx_i1;
-          tx_q1_hold <= tx_q1;
+          tx_i       <= tx_i1;
+          tx_q       <= tx_q1;
+          tx_i0_hold <= tx_i0;
+          tx_q0_hold <= tx_q0;
         end else begin
-          tx_i       <= tx_i1_hold;
-          tx_q       <= tx_q1_hold;
+          tx_i       <= tx_i0_hold;
+          tx_q       <= tx_q0_hold;
         end
       end else begin
         tx_stb       <= 1'b1;

@@ -196,11 +196,36 @@ set_input_delay -clock fx3_pclk -min 2.0 [get_ports {GPIF_CTL4 GPIF_CTL5}]
 set_multicycle_path -setup 2 -from [get_clocks fx3_pclk] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
 create_clock -period 16.276 -name codec_data_clk_p [get_ports codec_data_clk_p]
 
+# AD9361 CMOS data port (DDR on both edges). UHD programs the same data port delays on B2xx as on E31x
+# (registers 0x006/0x007: rx_data_delay = tx_data_delay = 0xF, b200_impl.cpp and e31x_defaults.hpp), so the
+# numbers are those of Ettus' e31x_timing.xdc: 4.5 ns programmed skew, DATA_CLK to data out 0..1.2 ns,
+# Tx data setup 1.0 ns / hold 0 ns to FB_CLK, and a 45..55 % DATA_CLK duty cycle modelled as jitter.
+# Without these the capture and launch windows were not checked: each build placed them by chance.
+set_input_jitter codec_data_clk_p [expr 16.276 * 0.10]
+
+# radio_clk comes from a BUFGMUX: DATA_CLK (BUFG) in SISO, DATA_CLK / 2 (BUFR) in MIMO. Only one input drives
+# it at a time, so paths launched by one and captured by the other cannot happen. Without this, Vivado 2025.2
+# timed about 100000 of them across the BUFG/BUFR skew (hold -2 ns) and the router could not converge.
+# Real crossings (capture registers on the BUFG clock into radio_clk) are still timed.
+create_generated_clock -name radio_clk_siso -divide_by 1 -source [get_pins b200_io_i0/BUFGMUX_inst/I0] [get_pins b200_io_i0/BUFGMUX_inst/O]
+create_generated_clock -name radio_clk_mimo -divide_by 1 -add -master_clock [get_clocks -of_objects [get_pins b200_io_i0/BUFR_inst/O]] -source [get_pins b200_io_i0/BUFGMUX_inst/I1] [get_pins b200_io_i0/BUFGMUX_inst/O]
+set_clock_groups -physically_exclusive -group [get_clocks radio_clk_siso] -group [get_clocks radio_clk_mimo]
+set cat_rx_ports [get_ports {rx_codec_d[*] rx_frame_p}]
+set_input_delay -clock codec_data_clk_p -max 5.7 $cat_rx_ports
+set_input_delay -clock codec_data_clk_p -min 4.5 $cat_rx_ports
+set_input_delay -clock codec_data_clk_p -max 5.7 $cat_rx_ports -clock_fall -add_delay
+set_input_delay -clock codec_data_clk_p -min 4.5 $cat_rx_ports -clock_fall -add_delay
+create_generated_clock -name codec_fb_clk -multiply_by 1 -source [get_pins b200_io_i0/oddr_clk/C] [get_ports codec_fb_clk_p]
+set cat_tx_ports [get_ports {tx_codec_d[*] tx_frame_p}]
+set_output_delay -clock codec_fb_clk -max 5.5 $cat_tx_ports
+set_output_delay -clock codec_fb_clk -min 4.5 $cat_tx_ports
+set_output_delay -clock codec_fb_clk -max 5.5 $cat_tx_ports -clock_fall -add_delay
+set_output_delay -clock codec_fb_clk -min 4.5 $cat_tx_ports -clock_fall -add_delay
 
 
-set_false_path -from [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]] -to [get_clocks codec_data_clk_p]
-set_false_path -from [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]] -to [get_clocks -of_objects [get_pins b200_io_i0/BUFR_inst/O]]
-set_false_path -from [get_clocks codec_data_clk_p] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
-set_false_path -from [get_clocks -of_objects [get_pins b200_io_i0/BUFR_inst/O]] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
+
+# Bus clock <-> AD9361 data clock and all clocks derived from it (MIMO /2, radio_clk_siso/mimo, FB_CLK)
+set_false_path -from [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]] -to [get_clocks -include_generated_clocks codec_data_clk_p]
+set_false_path -from [get_clocks -include_generated_clocks codec_data_clk_p] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
 
 set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]

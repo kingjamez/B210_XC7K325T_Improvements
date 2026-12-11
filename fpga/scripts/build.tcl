@@ -41,8 +41,9 @@ read_verilog -library xil_defaultlib $VERILOG_SOURCES
 file delete -force [file join $repo B210_Project_Firmwire.gen]
 file copy [file join $repo fpga ip b200_clk_gen] $ipdir
 read_ip [file join $ipdir b200_clk_gen b200_clk_gen.xci]
-set_property generate_synth_checkpoint false [get_files b200_clk_gen.xci]
+# Upgrade first: a newer Vivado opens the IP locked, and its properties can't be set until it's upgraded
 upgrade_ip -quiet [get_ips]
+set_property generate_synth_checkpoint false [get_files b200_clk_gen.xci]
 # Third output = IFCLK source (FX3 PCLK). 261 deg: PCLK leads gpif_clk by 2.75 ns
 # so the FX3's data is mid-window at the FPGA's IOB registers (b210.xdc, "FX3
 # GPIF"). IFCLK_PHASE=<deg> overrides it for experiments.
